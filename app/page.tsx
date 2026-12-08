@@ -1,6 +1,6 @@
 "use client";
 
-import { ChangeEvent, FormEvent, useEffect, useMemo, useState } from "react";
+import { ChangeEvent, FormEvent, useMemo, useState, useSyncExternalStore } from "react";
 import NextImage from "next/image";
 import { Activity, Building2, Camera, ClipboardCheck, FileText, HardHat, Home, Plus, Printer, Search, ShieldAlert, Users } from "lucide-react";
 
@@ -37,6 +37,18 @@ const checklistSeed = ():ChecklistItem[] => [
   {id:"operation",label:"Operativa, impactos y protecciones",state:"pending",note:""}
 ];
 const emptyStore:Store = {clients:[],facilities:[],inspections:[]};
+const EMPTY_SNAPSHOT = JSON.stringify(emptyStore);
+function subscribeStore(callback:()=>void) {
+  window.addEventListener("storage",callback);
+  window.addEventListener("rri-store-change",callback);
+  return () => { window.removeEventListener("storage",callback); window.removeEventListener("rri-store-change",callback); };
+}
+function getStoreSnapshot() { return window.localStorage.getItem(KEY) ?? EMPTY_SNAPSHOT; }
+function getServerStoreSnapshot() { return EMPTY_SNAPSHOT; }
+function writeStore(next:Store) {
+  window.localStorage.setItem(KEY,JSON.stringify(next));
+  window.dispatchEvent(new Event("rri-store-change"));
+}
 
 function readStore():Store {
   try {
@@ -74,8 +86,14 @@ function newInspection(facilityId:string,mode:Mode,scope:string,inspector:string
 function Badge({children,tone="gray"}:{children:React.ReactNode;tone?:string}) { return <span className={"badge badge-"+tone}>{children}</span>; }
 
 export default function HomePage() {
-  const [store,setStore]=useState<Store>(emptyStore);
-  const [ready,setReady]=useState(false);
+  const snapshot=useSyncExternalStore(subscribeStore,getStoreSnapshot,getServerStoreSnapshot);
+  const store=useMemo(()=>JSON.parse(snapshot) as Store,[snapshot]);
+  const setStore=(update:Store|((current:Store)=>Store))=>{
+    const current=readStore();
+    const next=typeof update==="function"?update(current):update;
+    try { writeStore(next); }
+    catch { setMessage("Almacenamiento local lleno. Exporta los datos y reduce el tamaño de las imágenes."); }
+  };
   const [tab,setTab]=useState<Tab>("dashboard");
   const [selectedId,setSelectedId]=useState("");
   const [query,setQuery]=useState("");
@@ -91,8 +109,6 @@ export default function HomePage() {
   const [showFacility,setShowFacility]=useState(false);
   const [showInspection,setShowInspection]=useState(false);
 
-  useEffect(()=>{setStore(readStore());setReady(true);},[]);
-  useEffect(()=>{if(ready){try{localStorage.setItem(KEY,JSON.stringify(store));}catch{setMessage("Almacenamiento local lleno. Exporta los datos y reduce el tamaño de las imágenes.");}}},[store,ready]);
 
   const selected = store.inspections.find(i=>i.id===selectedId) ?? null;
   const facility = selected ? store.facilities.find(f=>f.id===selected.facilityId) ?? null : null;
@@ -171,7 +187,6 @@ export default function HomePage() {
     reader.readAsText(file);e.target.value="";
   }
   function openInspection(id:string){setSelectedId(id);setTab("inspections");}
-  if(!ready)return <main className="loading">Iniciando REMOTE RACK INSPECTION…</main>;
 
   const nav: {id:Tab;label:string;icon:typeof Home}[]=[
     {id:"dashboard",label:"Resumen",icon:Home},{id:"clients",label:"Clientes",icon:Users},{id:"facilities",label:"Instalaciones",icon:Building2},{id:"inspections",label:"Expedientes",icon:ClipboardCheck},{id:"technical",label:"Panel técnico",icon:HardHat},{id:"reports",label:"Informes",icon:FileText}
