@@ -257,3 +257,58 @@ with check (actor_id=(select auth.uid()) and private.org_role(organization_id) i
 
 -- Create a private Storage bucket separately. Its object policies must validate
 -- organization and inspection ownership. Never make evidence storage public.
+
+-- Private evidence bucket. Object names must follow:
+-- org/<organization-uuid>/inspections/<inspection-uuid>/<opaque-file-name>
+insert into storage.buckets (id,name,public,file_size_limit,allowed_mime_types)
+values ('rri-evidence','rri-evidence',false,25000000,
+  array['image/jpeg','image/png','image/webp','application/pdf'])
+on conflict (id) do update set
+  public=false,
+  file_size_limit=25000000,
+  allowed_mime_types=excluded.allowed_mime_types;
+
+create or replace function private.storage_path_access(p_name text,p_write boolean default false)
+returns boolean
+language plpgsql stable security definer set search_path=''
+as $$
+declare
+  parts text[];
+  org_id uuid;
+  inspection_id uuid;
+begin
+  parts:=string_to_array(p_name,'/');
+  if array_length(parts,1)<5 or parts[1]<>'org' or parts[3]<>'inspections' then
+    return false;
+  end if;
+  org_id:=parts[2]::uuid;
+  inspection_id:=parts[4]::uuid;
+  if not private.can_access_inspection(org_id,inspection_id) then
+    return false;
+  end if;
+  if p_write then
+    return private.org_role(org_id) in ('owner','admin','technician');
+  end if;
+  return true;
+exception when others then
+  return false;
+end;
+$$;
+revoke all on function private.storage_path_access(text,boolean) from public,anon;
+grant execute on function private.storage_path_access(text,boolean) to authenticated;
+
+create policy rri_evidence_object_read on storage.objects
+for select to authenticated
+using (bucket_id='rri-evidence' and private.storage_path_access(name,false));
+create policy rri_evidence_object_insert on storage.objects
+for insert to authenticated
+with check (bucket_id='rri-evidence' and private.storage_path_access(name,true));
+create policy rri_evidence_object_update on storage.objects
+for update to authenticated
+using (bucket_id='rri-evidence' and private.storage_path_access(name,true))
+with check (bucket_id='rri-evidence' and private.storage_path_access(name,true));
+create policy rri_evidence_object_delete on storage.objects
+for delete to authenticated
+using (bucket_id='rri-evidence' and private.org_role(
+  (string_to_array(name,'/'))[2]::uuid
+) in ('owner','admin'));
