@@ -16,7 +16,7 @@ Aplicación independiente para gestionar solicitudes de inspección remota, téc
 
 ## Ejecutar en local
 
-Requisitos: Node.js 20 o superior.
+Requisitos: Node.js 20.9 o superior (recomendado: Node.js 22).
 
     npm install
     npm run dev
