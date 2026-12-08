@@ -307,8 +307,30 @@ create policy rri_evidence_object_update on storage.objects
 for update to authenticated
 using (bucket_id='rri-evidence' and private.storage_path_access(name,true))
 with check (bucket_id='rri-evidence' and private.storage_path_access(name,true));
+create or replace function private.storage_path_admin_delete(p_name text)
+returns boolean
+language plpgsql stable security definer set search_path=''
+as $
+declare
+  parts text[];
+  org_id uuid;
+  inspection_id uuid;
+begin
+  parts:=string_to_array(p_name,'/');
+  if array_length(parts,1)<5 or parts[1]<>'org' or parts[3]<>'inspections' then
+    return false;
+  end if;
+  org_id:=parts[2]::uuid;
+  inspection_id:=parts[4]::uuid;
+  return private.can_access_inspection(org_id,inspection_id)
+    and private.org_role(org_id) in ('owner','admin');
+exception when others then
+  return false;
+end;
+$;
+revoke all on function private.storage_path_admin_delete(text) from public,anon;
+grant execute on function private.storage_path_admin_delete(text) to authenticated;
+
 create policy rri_evidence_object_delete on storage.objects
 for delete to authenticated
-using (bucket_id='rri-evidence' and private.org_role(
-  (string_to_array(name,'/'))[2]::uuid
-) in ('owner','admin'));
+using (bucket_id='rri-evidence' and private.storage_path_admin_delete(name));
