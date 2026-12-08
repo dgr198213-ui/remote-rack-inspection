@@ -43,7 +43,15 @@ function subscribeStore(callback:()=>void) {
   window.addEventListener("rri-store-change",callback);
   return () => { window.removeEventListener("storage",callback); window.removeEventListener("rri-store-change",callback); };
 }
-function getStoreSnapshot() { return window.localStorage.getItem(KEY) ?? EMPTY_SNAPSHOT; }
+function getStoreSnapshot() {
+  const raw=window.localStorage.getItem(KEY);
+  if(!raw)return EMPTY_SNAPSHOT;
+  try {
+    const value=JSON.parse(raw) as Store;
+    if(Array.isArray(value.clients)&&Array.isArray(value.facilities)&&Array.isArray(value.inspections))return raw;
+  } catch { /* Corrupt local cache falls back to an empty workspace. */ }
+  return EMPTY_SNAPSHOT;
+}
 function getServerStoreSnapshot() { return EMPTY_SNAPSHOT; }
 function writeStore(next:Store) {
   window.localStorage.setItem(KEY,JSON.stringify(next));
