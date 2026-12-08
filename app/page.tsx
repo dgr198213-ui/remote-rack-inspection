@@ -96,12 +96,6 @@ function Badge({children,tone="gray"}:{children:React.ReactNode;tone?:string}) {
 export default function HomePage() {
   const snapshot=useSyncExternalStore(subscribeStore,getStoreSnapshot,getServerStoreSnapshot);
   const store=useMemo(()=>JSON.parse(snapshot) as Store,[snapshot]);
-  const setStore=(update:Store|((current:Store)=>Store))=>{
-    const current=readStore();
-    const next=typeof update==="function"?update(current):update;
-    try { writeStore(next); }
-    catch { setMessage("Almacenamiento local lleno. Exporta los datos y reduce el tamaño de las imágenes."); }
-  };
   const [tab,setTab]=useState<Tab>("dashboard");
   const [selectedId,setSelectedId]=useState("");
   const [query,setQuery]=useState("");
@@ -116,6 +110,13 @@ export default function HomePage() {
   const [showClient,setShowClient]=useState(false);
   const [showFacility,setShowFacility]=useState(false);
   const [showInspection,setShowInspection]=useState(false);
+
+  const setStore=(update:Store|((current:Store)=>Store))=>{
+    const current=readStore();
+    const next=typeof update==="function"?update(current):update;
+    try { writeStore(next); }
+    catch { setMessage("Almacenamiento local lleno. Exporta los datos y reduce el tamaño de las imágenes."); }
+  };
 
 
   const selected = store.inspections.find(i=>i.id===selectedId) ?? null;
